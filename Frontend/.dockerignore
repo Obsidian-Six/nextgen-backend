@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+Dockerfile
+.dockerignore
+.git
+.github
+README.md
+eslint.config.js
+vite.config.js

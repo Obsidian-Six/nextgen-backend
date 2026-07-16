@@ -1,0 +1,79 @@
+version: '3.8'
+
+services:
+  # Traefik Reverse Proxy & Let's Encrypt SSL Manager
+  traefik:
+    image: traefik:v2.10
+    container_name: nextgen_traefik
+    restart: always
+    ports:
+      - "80:80"       # HTTP port
+      - "443:443"     # HTTPS port
+      - "8080:8080"   # Traefik Dashboard (admin portal)
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      # SSL Cert Auto-Resolver using Let's Encrypt TLS challenge
+      - "--certificatesresolvers.myresolver.acme.tlschallenge=true"
+      - "--certificatesresolvers.myresolver.acme.email=admin@yourdomain.com"
+      - "--certificatesresolvers.myresolver.acme.storage=/letsencrypt/acme.json"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - letsencrypt:/letsencrypt
+
+  # Backend Express API Service
+  backend:
+    build:
+      context: ./Backend
+      dockerfile: Dockerfile
+    container_name: nextgen_backend
+    restart: always
+    env_file:
+      - ./Backend/.env
+    volumes:
+      # Map the VPS uploads folder directly to /var/www/nextgen-uploads
+      - /var/www/nextgen-uploads:/app/uploads
+    labels:
+      - "traefik.enable=true"
+      
+      # [LOCAL DEVELOPMENT / HTTP]
+      - "traefik.http.routers.backend.rule=Host(`api.obsidian.local`)"
+      - "traefik.http.routers.backend.entrypoints=web"
+      - "traefik.http.services.backend.loadbalancer.server.port=3000"
+
+      # [PRODUCTION VPS / HTTPS]
+      # Uncomment and replace "yourdomain.com" with your actual domain name:
+      # - "traefik.http.routers.backend-secure.rule=Host(`api.yourdomain.com`)"
+      # - "traefik.http.routers.backend-secure.entrypoints=websecure"
+      # - "traefik.http.routers.backend-secure.tls=true"
+      # - "traefik.http.routers.backend-secure.tls.certresolver=myresolver"
+      # - "traefik.http.routers.backend-secure.service=backend"
+
+  # Frontend Nginx Static Service
+  frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile
+    container_name: nextgen_frontend
+    restart: always
+    labels:
+      - "traefik.enable=true"
+      
+      # [LOCAL DEVELOPMENT / HTTP]
+      - "traefik.http.routers.frontend.rule=Host(`obsidian.local`)"
+      - "traefik.http.routers.frontend.entrypoints=web"
+      - "traefik.http.services.frontend.loadbalancer.server.port=80"
+
+      # [PRODUCTION VPS / HTTPS]
+      # Uncomment and replace "yourdomain.com" with your actual domain name:
+      # - "traefik.http.routers.frontend-secure.rule=Host(`yourdomain.com`)"
+      # - "traefik.http.routers.frontend-secure.entrypoints=websecure"
+      # - "traefik.http.routers.frontend-secure.tls=true"
+      # - "traefik.http.routers.frontend-secure.tls.certresolver=myresolver"
+      # - "traefik.http.routers.frontend-secure.service=frontend"
+
+volumes:
+  letsencrypt:
